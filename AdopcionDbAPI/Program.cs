@@ -1,5 +1,7 @@
 using AdopcionDbAPI.Context;
 using AdopcionDbAPI.Middleware;
+using AdopcionDbAPI.Services.Email;
+using AdopcionDbAPI.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -15,8 +17,36 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         builder.Configuration.GetConnectionString("DefaultConnection"));
 });
 
+if (args.Contains("--migrate-images-to-webp=true", StringComparer.OrdinalIgnoreCase))
+{
+    var migrationApp = builder.Build();
+    await using var scope = migrationApp.Services.CreateAsyncScope();
+    var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var appliedMigrations = await context.Database.GetAppliedMigrationsAsync();
+    if (!appliedMigrations.Contains(
+        "20261209011437_TrackImageWebpConversion",
+        StringComparer.Ordinal))
+    {
+        await context.Database.MigrateAsync("20261209000050_SeedInitialLookupData");
+    }
+    else
+    {
+        await context.Database.MigrateAsync();
+    }
+
+    var converted = await ImageWebpMigration.RunAsync(context);
+    await context.Database.MigrateAsync();
+    Console.WriteLine(
+        $"WebP migration completed: {converted.PetImagesConverted} pet images and " +
+        $"{converted.IdentificationImagesConverted} identification images converted.");
+    foreach (var skippedRecord in converted.SkippedRecords)
+        Console.Error.WriteLine($"Skipped {skippedRecord}");
+    return;
+}
+
 // CONTROLLERS
 builder.Services.AddControllers();
+builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 
 // CORS
 builder.Services.AddCors(options =>

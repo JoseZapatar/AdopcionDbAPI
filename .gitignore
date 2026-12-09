@@ -285,6 +285,10 @@ FakesAssemblies/
 .ntvs_analysis.dat
 node_modules/
 
+# Local development settings
+AdopcionDbAPI/appsettings.Development.json
+AdopcionDbAPI/appsettings.json
+
 # Visual Studio 6 build log
 *.plg
 
