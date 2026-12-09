@@ -1,6 +1,7 @@
 using AdopcionDbAPI.Context;
 using AdopcionDbAPI.DTOs.Auth;
 using AdopcionDbAPI.Models;
+using AdopcionDbAPI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -375,8 +376,16 @@ public class AccountController : ControllerBase
         if (imageValidationError != null)
             return BadRequest(imageValidationError);
 
-        using var memoryStream = new MemoryStream();
-        await dto.identificationImage!.CopyToAsync(memoryStream);
+        byte[] identificationImageData;
+        try
+        {
+            using var stream = dto.identificationImage!.OpenReadStream();
+            identificationImageData = ImageWebpConverter.Convert(stream);
+        }
+        catch (ImageConversionException exception)
+        {
+            return BadRequest(exception.Message);
+        }
 
         var publisherRequest = new PublisherRequest
         {
@@ -384,8 +393,8 @@ public class AccountController : ControllerBase
             status = "Pendiente",
             requestedAt = DateTime.UtcNow,
             decisionNotes = BuildPublisherRequestNotes(dto),
-            identificationImageData = memoryStream.ToArray(),
-            identificationImageContentType = dto.identificationImage.ContentType
+            identificationImageData = identificationImageData,
+            identificationImageContentType = ImageWebpConverter.ContentType
         };
 
         _context.PublisherRequests.Add(publisherRequest);

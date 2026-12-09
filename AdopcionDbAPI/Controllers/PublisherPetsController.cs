@@ -1,5 +1,6 @@
 using AdopcionDbAPI.Context;
 using AdopcionDbAPI.Models;
+using AdopcionDbAPI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -302,6 +303,17 @@ public class PublisherPetsController : ControllerBase
         if (dto.image.Length > maxFileSize)
             return BadRequest("Image size cannot exceed 5 MB.");
 
+        byte[] imageData;
+        try
+        {
+            using var stream = dto.image.OpenReadStream();
+            imageData = ImageWebpConverter.Convert(stream);
+        }
+        catch (ImageConversionException exception)
+        {
+            return BadRequest(exception.Message);
+        }
+
         var hasImages = await _context.PetImages.AnyAsync(i => i.petId == petId);
         var shouldBePrimary = dto.isPrimary || !hasImages;
 
@@ -321,14 +333,11 @@ public class PublisherPetsController : ControllerBase
             await _context.SaveChangesAsync();
         }
 
-        using var memoryStream = new MemoryStream();
-        await dto.image.CopyToAsync(memoryStream);
-
         var petImage = new PetImage
         {
             petId = petId,
-            imageData = memoryStream.ToArray(),
-            imageContentType = dto.image.ContentType,
+            imageData = imageData,
+            imageContentType = ImageWebpConverter.ContentType,
             isPrimary = shouldBePrimary,
             createdAt = DateTime.UtcNow
         };

@@ -1,6 +1,7 @@
 using AdopcionDbAPI.Context;
 using AdopcionDbAPI.DTOs.Auth;
 using AdopcionDbAPI.Models;
+using AdopcionDbAPI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -43,6 +44,7 @@ public class AuthController : ControllerBase
             return BadRequest("Invalid account type.");
 
         var wantsToAdopt = accountType == "adoptar";
+        byte[]? identificationImageData = null;
 
         if (!wantsToAdopt)
         {
@@ -50,6 +52,16 @@ public class AuthController : ControllerBase
 
             if (publisherValidationMessage != null)
                 return BadRequest(publisherValidationMessage);
+
+            try
+            {
+                using var stream = dto.identificationImage!.OpenReadStream();
+                identificationImageData = ImageWebpConverter.Convert(stream);
+            }
+            catch (ImageConversionException exception)
+            {
+                return BadRequest(exception.Message);
+            }
         }
 
         var selectedRole = await GetOrCreateRole("Adoptante");
@@ -97,7 +109,7 @@ public class AuthController : ControllerBase
         }
         else
         {
-            var publisherRequest = await CreatePublisherRequest(user.id, dto);
+            var publisherRequest = CreatePublisherRequest(user.id, dto, identificationImageData!);
             _context.PublisherRequests.Add(publisherRequest);
             await _context.SaveChangesAsync();
         }
@@ -153,19 +165,19 @@ public class AuthController : ControllerBase
         return null;
     }
 
-    private static async Task<PublisherRequest> CreatePublisherRequest(int userId, RegisterDto dto)
+    private static PublisherRequest CreatePublisherRequest(
+        int userId,
+        RegisterDto dto,
+        byte[] identificationImageData)
     {
-        using var memoryStream = new MemoryStream();
-        await dto.identificationImage!.CopyToAsync(memoryStream);
-
         return new PublisherRequest
         {
             userId = userId,
             status = "Pendiente",
             requestedAt = DateTime.UtcNow,
             decisionNotes = BuildPublisherRequestNotes(dto),
-            identificationImageData = memoryStream.ToArray(),
-            identificationImageContentType = dto.identificationImage.ContentType
+            identificationImageData = identificationImageData,
+            identificationImageContentType = ImageWebpConverter.ContentType
         };
     }
 
